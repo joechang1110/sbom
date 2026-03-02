@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}新增掃描任務 – {{ app_title }}{% endblock %}
+{% block breadcrumb %}<a href="{{ url_for('tasks') }}">任務管理</a> / 新增任務{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+<div class="col-lg-7">
+
+<div class="card shadow-sm">
+  <div class="card-header bg-primary text-white">
+    <h5 class="mb-0"><i class="bi bi-plus-circle me-2"></i>新增 SBOM 掃描任務</h5>
+  </div>
+  <div class="card-body p-4">
+    <form method="POST" enctype="multipart/form-data" id="taskForm">
+
+      <div class="mb-3">
+        <label class="form-label fw-semibold">任務名稱 <span class="text-danger">*</span></label>
+        <input type="text" name="name" class="form-control" placeholder="例：O-RU v2.1 SBOM Scan" required>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label fw-semibold">描述</label>
+        <textarea name="description" class="form-control" rows="2" placeholder="（選填）任務說明"></textarea>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label fw-semibold">上傳 SBOM 檔案 <span class="text-danger">*</span></label>
+        <input type="file" name="sbom_file" class="form-control" id="sbomFile"
+               accept=".json,.xml,.spdx,.cdx,.txt,.csv,.rdf" required>
+        <div class="form-text">支援格式：CycloneDX JSON/XML、SPDX JSON/TV/RDF</div>
+        <div id="fileInfo" class="mt-2"></div>
+      </div>
+
+      <div class="mb-4">
+        <label class="form-label fw-semibold">掃描工具</label>
+        <div class="row g-2" id="toolSelect">
+          {% for val, label, icon, desc in [
+            ('nvd-api',       'NVD API',         'bi-cloud-arrow-down',  '直接呼叫 NVD REST API v2，最準確'),
+            ('cve-bin-tool',  'cve-bin-tool',    'bi-terminal',          'Intel CVE Binary Tool，需本機安裝'),
+            ('syft',          'Syft + NVD',      'bi-box-seam',          'Anchore Syft 解析 + NVD 比對'),
+            ('grype',         'Grype',           'bi-search',            'Anchore Grype，需本機安裝'),
+          ] %}
+          <div class="col-6">
+            <input type="radio" class="btn-check" name="tool" id="tool_{{ val }}" value="{{ val }}"
+                   {% if val == 'nvd-api' %}checked{% endif %}>
+            <label class="btn btn-outline-secondary w-100 text-start p-3" for="tool_{{ val }}">
+              <i class="bi {{ icon }} me-2"></i><strong>{{ label }}</strong>
+              <br><small class="text-muted">{{ desc }}</small>
+            </label>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1" id="submitBtn">
+          <i class="bi bi-rocket-takeoff me-2"></i>建立並開始掃描
+        </button>
+        <a href="{{ url_for('tasks') }}" class="btn btn-outline-secondary">取消</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- NVD key hint -->
+{% set nvd_key = get_setting('nvd_api_key','') if get_setting else '' %}
+{% if not nvd_key %}
+<div class="alert alert-warning mt-3">
+  <i class="bi bi-key me-2"></i>
+  尚未設定 NVD API Key，掃描速度較慢（6 秒/請求）。
+  <a href="{{ url_for('settings') }}" class="alert-link">前往設定</a>
+</div>
+{% endif %}
+
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Preview file info
+document.getElementById('sbomFile').addEventListener('change', function(){
+  const file = this.files[0];
+  if(file){
+    const kb = (file.size/1024).toFixed(1);
+    document.getElementById('fileInfo').innerHTML =
+      `<span class="badge bg-success"><i class="bi bi-file-earmark-check me-1"></i>${file.name} (${kb} KB)</span>`;
+  }
+});
+
+// Show loading on submit
+document.getElementById('taskForm').addEventListener('submit', function(){
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>建立中…';
+});
+</script>
+{% endblock %}

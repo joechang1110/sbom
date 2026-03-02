@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}任務管理 – {{ app_title }}{% endblock %}
+{% block breadcrumb %}任務管理{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0"><i class="bi bi-list-task me-2 text-primary"></i>任務管理</h4>
+  <a href="{{ url_for('task_new') }}" class="btn btn-primary">
+    <i class="bi bi-plus-circle me-1"></i>新增掃描任務
+  </a>
+</div>
+
+<!-- Search bar -->
+<div class="mb-3">
+  <input type="text" id="taskSearch" class="form-control" placeholder="🔍 搜尋任務名稱…" style="max-width:320px;">
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body p-0">
+    {% if tasks %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0" id="taskTable">
+        <thead class="table-light">
+          <tr>
+            <th>#</th>
+            <th>任務名稱</th>
+            <th>描述</th>
+            <th>SBOM 格式</th>
+            <th>掃描工具</th>
+            <th>CVE 數</th>
+            <th>狀態</th>
+            <th>建立時間</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tasks %}
+          <tr class="task-row">
+            <td class="text-muted">{{ t.id }}</td>
+            <td>
+              <a href="{{ url_for('task_detail', task_id=t.id) }}" class="fw-semibold text-decoration-none task-name">
+                {{ t.name }}
+              </a>
+            </td>
+            <td class="text-muted" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              {{ t.description or '–' }}
+            </td>
+            <td><span class="badge bg-secondary">{{ t.sbom_format or '未知' }}</span></td>
+            <td><span class="badge bg-info text-dark">{{ t.tool or 'nvd-api' }}</span></td>
+            <td>
+              {% if t.cve_count > 0 %}
+                <span class="badge bg-danger">{{ t.cve_count }}</span>
+              {% else %}
+                <span class="text-muted">–</span>
+              {% endif %}
+            </td>
+            <td><span class="status-{{ t.status }}">{{ t.status }}</span></td>
+            <td class="text-muted" style="font-size:.82rem;">{{ t.created_at[:16] }}</td>
+            <td>
+              <div class="btn-group btn-group-sm">
+                <a href="{{ url_for('task_detail', task_id=t.id) }}" class="btn btn-outline-primary" title="查看詳情">
+                  <i class="bi bi-eye"></i>
+                </a>
+                <button class="btn btn-outline-success btn-scan" data-id="{{ t.id }}"
+                        title="重新掃描" {% if t.status == 'running' %}disabled{% endif %}>
+                  <i class="bi bi-play-fill"></i>
+                </button>
+                <form method="POST" action="{{ url_for('task_delete', task_id=t.id) }}"
+                      onsubmit="return confirm('確定刪除任務「{{ t.name }}」及其所有 CVE 結果？')">
+                  <button type="submit" class="btn btn-outline-danger" title="刪除">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-center py-5 text-muted">
+      <i class="bi bi-inbox" style="font-size:3rem;"></i>
+      <p class="mt-2">尚無任務，<a href="{{ url_for('task_new') }}">立即新增</a></p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Search filter
+document.getElementById('taskSearch').addEventListener('input', function(){
+  const q = this.value.toLowerCase();
+  document.querySelectorAll('.task-row').forEach(row => {
+    const name = row.querySelector('.task-name')?.textContent.toLowerCase() || '';
+    row.style.display = name.includes(q) ? '' : 'none';
+  });
+});
+
+// Quick scan button
+document.querySelectorAll('.btn-scan').forEach(btn => {
+  btn.addEventListener('click', async function(){
+    const id = this.dataset.id;
+    this.disabled = true;
+    this.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    const resp = await fetch(`/tasks/${id}/scan`, {method:'POST'});
+    const data = await resp.json();
+    if(data.status === 'started' || data.status === 'already running'){
+      setTimeout(() => location.reload(), 1500);
+    }
+  });
+});
+</script>
+{% endblock %}

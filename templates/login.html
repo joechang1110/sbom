@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登入 – SBOM 漏洞掃描系統</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+<style>
+body{background:linear-gradient(135deg,#1F497D 0%,#2E74B5 60%,#4A90D9 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;}
+.login-card{background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);max-width:400px;width:100%;}
+.login-header{background:linear-gradient(135deg,#1F497D,#2E74B5);border-radius:16px 16px 0 0;padding:32px 24px;text-align:center;color:#fff;}
+.login-header .icon{font-size:3rem;}
+.login-body{padding:32px 28px;}
+.form-control:focus{border-color:#2E74B5;box-shadow:0 0 0 .2rem rgba(46,116,181,.25);}
+.btn-login{background:#2E74B5;color:#fff;width:100%;padding:12px;font-size:1rem;font-weight:600;border:none;border-radius:8px;}
+.btn-login:hover{background:#1F497D;color:#fff;}
+.default-hint{font-size:.8rem;color:#888;margin-top:12px;text-align:center;}
+</style>
+</head>
+<body>
+<div class="login-card">
+  <div class="login-header">
+    <div class="icon"><i class="bi bi-shield-lock-fill"></i></div>
+    <h4 class="mt-2 mb-0">SBOM 漏洞掃描系統</h4>
+    <p class="mb-0 opacity-75" style="font-size:.9rem;">Software Bill of Materials Scanner</p>
+  </div>
+  <div class="login-body">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+      <div class="alert alert-{{ cat }} py-2">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    <form method="POST" action="{{ url_for('login') }}{% if request.args.next %}?next={{ request.args.next }}{% endif %}">
+      <div class="mb-3">
+        <label class="form-label fw-semibold">帳號</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-person"></i></span>
+          <input type="text" name="username" class="form-control" placeholder="請輸入帳號" required autofocus>
+        </div>
+      </div>
+      <div class="mb-4">
+        <label class="form-label fw-semibold">密碼</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-lock"></i></span>
+          <input type="password" name="password" class="form-control" placeholder="請輸入密碼" required>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-login"><i class="bi bi-box-arrow-in-right me-2"></i>登入</button>
+    </form>
+    <div class="default-hint">預設帳號：admin ／ 密碼：admin1234</div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

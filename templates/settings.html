@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}系統設定 – {{ app_title }}{% endblock %}
+{% block breadcrumb %}系統設定{% endblock %}
+
+{% block content %}
+<h4 class="fw-bold mb-4"><i class="bi bi-gear me-2 text-primary"></i>系統設定</h4>
+
+<div class="row g-4">
+
+  <!-- NVD API Key -->
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-key me-2 text-warning"></i>NVD API Key
+      </div>
+      <div class="card-body">
+        <p class="text-muted small">
+          NVD API Key 可大幅提升查詢速率（從 6 秒/請求 → 0.6 秒/請求）。
+          <br>申請網址：<a href="https://nvd.nist.gov/developers/request-an-api-key" target="_blank">nvd.nist.gov</a>
+        </p>
+        <form method="POST">
+          <input type="hidden" name="action" value="save_api_key">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">API Key</label>
+            <div class="input-group">
+              <span class="input-group-text"><i class="bi bi-key-fill"></i></span>
+              <input type="text" name="nvd_api_key" class="form-control font-monospace"
+                     value="{{ nvd_key }}"
+                     placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+              <button type="button" class="btn btn-outline-secondary" id="toggleKey">
+                <i class="bi bi-eye" id="toggleIcon"></i>
+              </button>
+            </div>
+          </div>
+          {% if nvd_key %}
+          <div class="alert alert-success py-2 small">
+            <i class="bi bi-check-circle me-1"></i>已設定 API Key（{{ nvd_key[:8] }}…）
+          </div>
+          {% else %}
+          <div class="alert alert-warning py-2 small">
+            <i class="bi bi-exclamation-triangle me-1"></i>尚未設定，掃描速度較慢
+          </div>
+          {% endif %}
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-save me-1"></i>儲存 API Key
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- System title -->
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-type me-2 text-primary"></i>系統標題
+      </div>
+      <div class="card-body">
+        <form method="POST">
+          <input type="hidden" name="action" value="save_title">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">系統標題</label>
+            <input type="text" name="app_title" class="form-control"
+                   value="{{ app_title }}" placeholder="SBOM 漏洞掃描系統">
+          </div>
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-save me-1"></i>儲存標題
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tools status -->
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-terminal me-2 text-success"></i>工具安裝狀態
+      </div>
+      <div class="card-body">
+        <div class="row g-3" id="toolStatus">
+          {% for tool, cmd in [('cve-bin-tool','cve-bin-tool --version'),
+                                ('syft','syft version'),('grype','grype version')] %}
+          <div class="col-md-4">
+            <div class="d-flex align-items-center gap-2 p-3 border rounded">
+              <span id="icon-{{ tool }}" class="spinner-border spinner-border-sm text-secondary"></span>
+              <div>
+                <div class="fw-semibold">{{ tool }}</div>
+                <div id="ver-{{ tool }}" class="text-muted small">檢查中…</div>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="mt-3 small text-muted">
+          安裝指令：
+          <code>pip install cve-bin-tool</code> │
+          <code>curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh</code> │
+          <code>curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh</code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Toggle API key visibility
+const keyInput  = document.querySelector('input[name=nvd_api_key]');
+const toggleBtn = document.getElementById('toggleKey');
+const toggleIcon = document.getElementById('toggleIcon');
+keyInput.type = 'password';
+toggleBtn.addEventListener('click', () => {
+  if(keyInput.type === 'password'){
+    keyInput.type = 'text';
+    toggleIcon.className = 'bi bi-eye-slash';
+  } else {
+    keyInput.type = 'password';
+    toggleIcon.className = 'bi bi-eye';
+  }
+});
+
+// Check tool availability via fetch
+async function checkTool(name){
+  try{
+    const resp = await fetch(`/api/check-tool?name=${encodeURIComponent(name)}`);
+    const data = await resp.json();
+    document.getElementById(`icon-${name}`).className =
+      data.installed ? 'bi bi-check-circle-fill text-success fs-5' : 'bi bi-x-circle-fill text-danger fs-5';
+    document.getElementById(`ver-${name}`).textContent =
+      data.installed ? (data.version || '已安裝') : '未安裝';
+  } catch(e){
+    document.getElementById(`icon-${name}`).className = 'bi bi-question-circle text-secondary fs-5';
+    document.getElementById(`ver-${name}`).textContent = '無法檢查';
+  }
+}
+['cve-bin-tool','syft','grype'].forEach(checkTool);
+</script>
+{% endblock %}

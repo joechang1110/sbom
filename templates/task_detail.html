@@ -1,0 +1,420 @@
+{% extends "base.html" %}
+{% block title %}{{ task.name }} – {{ app_title }}{% endblock %}
+{% block breadcrumb %}<a href="{{ url_for('tasks') }}">任務管理</a> / {{ task.name }}{% endblock %}
+
+{% block content %}
+<!-- Header -->
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
+  <div>
+    <h4 class="fw-bold mb-1"><i class="bi bi-bug-fill me-2 text-danger"></i>{{ task.name }}</h4>
+    <div class="text-muted" style="font-size:.85rem;">
+      <i class="bi bi-calendar me-1"></i>{{ task.created_at[:16] }}
+      &nbsp;│&nbsp;<i class="bi bi-tools me-1"></i>{{ task.tool or 'nvd-api' }}
+      &nbsp;│&nbsp;<i class="bi bi-file-earmark me-1"></i>{{ task.sbom_format or '未知' }}
+      &nbsp;│&nbsp;狀態：<span class="status-{{ task.status }}">{{ task.status }}</span>
+    </div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <button id="btnScan" class="btn btn-success btn-sm" {% if task.status=='running' %}disabled{% endif %}>
+      <i class="bi bi-play-fill me-1"></i>
+      <span id="scanLabel">{% if task.status=='running' %}掃描中…{% else %}重新掃描{% endif %}</span>
+    </button>
+    {% if stats.total > 0 %}
+    <div class="btn-group btn-group-sm">
+      <a href="{{ url_for('export_report', task_id=task.id, fmt='excel') }}" class="btn btn-outline-success">
+        <i class="bi bi-file-earmark-excel me-1"></i>Excel
+      </a>
+      <a href="{{ url_for('export_report', task_id=task.id, fmt='word') }}" class="btn btn-outline-primary">
+        <i class="bi bi-file-earmark-word me-1"></i>Word
+      </a>
+      <a href="{{ url_for('export_report', task_id=task.id, fmt='pdf') }}" class="btn btn-outline-danger">
+        <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+      </a>
+    </div>
+    {% endif %}
+    <form method="POST" action="{{ url_for('task_delete', task_id=task.id) }}"
+          onsubmit="return confirm('確定刪除此任務？')">
+      <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+    </form>
+  </div>
+</div>
+
+<!-- Scan progress bar (shown while running) -->
+<div id="scanProgress" class="mb-3 {% if task.status != 'running' %}d-none{% endif %}">
+  <div class="alert alert-info py-2">
+    <span class="spinner-border spinner-border-sm me-2"></span>
+    掃描進行中，請稍候… <span id="scanProgressText"></span>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="row g-3 mb-4">
+  {% for label, val, cls in [
+    ('CVE 總數',  stats.total,    'stat-total'),
+    ('CRITICAL', stats.critical, 'stat-critical'),
+    ('HIGH',     stats.high,     'stat-high'),
+    ('MEDIUM',   stats.medium,   'stat-medium'),
+    ('LOW',      stats.low,      'stat-low'),
+  ] %}
+  <div class="col-6 col-md">
+    <div class="stat-card {{ cls }} {% if cls == 'stat-medium' %}text-dark{% endif %}">
+      <div class="num">{{ val }}</div>
+      <div class="lbl">{{ label }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if stats.total == 0 and task.status == 'done' %}
+<div class="alert alert-success">
+  <i class="bi bi-shield-check me-2"></i>未發現 CVE 漏洞！
+</div>
+{% elif stats.total == 0 and task.status == 'pending' %}
+<div class="alert alert-info">
+  <i class="bi bi-info-circle me-2"></i>尚未掃描，請點擊「重新掃描」開始分析。
+</div>
+{% elif task.status == 'error' %}
+<div class="alert alert-danger">
+  <i class="bi bi-exclamation-triangle me-2"></i>掃描發生錯誤，請確認 SBOM 檔案格式及 NVD API Key 後重試。
+</div>
+{% endif %}
+
+{% if stats.total > 0 %}
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3" id="reportTabs">
+  <li class="nav-item">
+    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabTop20">
+      <i class="bi bi-trophy me-1"></i>Top 20 CVSS
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabByComp">
+      <i class="bi bi-layers me-1"></i>依元件分組
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabRemediation">
+      <i class="bi bi-wrench me-1"></i>修補策略
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabAll">
+      <i class="bi bi-list-ul me-1"></i>完整清單 ({{ stats.total }})
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content">
+
+  <!-- Tab A: Top 20 -->
+  <div class="tab-pane fade show active" id="tabTop20">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-trophy-fill text-warning me-2"></i>
+        依 CVSS 評分排序 Top {{ top20|length }} 清單
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th style="width:50px;">#</th>
+                <th>CVE ID</th>
+                <th>元件</th>
+                <th>版本</th>
+                <th>CVSS</th>
+                <th>嚴重性</th>
+                <th>描述</th>
+                <th>修補版本</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for cv in top20 %}
+              <tr>
+                <td class="text-muted fw-bold">{{ loop.index }}</td>
+                <td>
+                  <a href="{{ cv.nvd_url }}" target="_blank" class="cve-link fw-semibold">
+                    {{ cv.cve_id }}<i class="bi bi-box-arrow-up-right ms-1" style="font-size:.7rem;"></i>
+                  </a>
+                </td>
+                <td class="fw-semibold">{{ cv.component }}</td>
+                <td><code>{{ cv.component_ver or '–' }}</code></td>
+                <td>
+                  <span class="fw-bold {% if cv.cvss_score >= 9 %}text-danger{% elif cv.cvss_score >= 7 %}text-warning{% else %}text-success{% endif %}">
+                    {{ cv.cvss_score }}
+                  </span>
+                </td>
+                <td>
+                  <span class="badge badge-{{ cv.severity or 'NONE' }}">{{ cv.severity or 'N/A' }}</span>
+                </td>
+                <td style="max-width:280px;font-size:.82rem;">
+                  <div class="text-truncate" title="{{ cv.description }}">{{ (cv.description or '–')[:120] }}</div>
+                </td>
+                <td><code class="text-success">{{ cv.fix_version or '–' }}</code></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab B: By Component -->
+  <div class="tab-pane fade" id="tabByComp">
+    <div class="accordion" id="compAccordion">
+      {% for comp, cves in by_comp.items() %}
+      <div class="accordion-item">
+        <h2 class="accordion-header">
+          <button class="accordion-button collapsed" type="button"
+                  data-bs-toggle="collapse" data-bs-target="#comp-{{ loop.index }}">
+            <i class="bi bi-box me-2"></i>
+            <strong>{{ comp }}</strong>
+            <span class="ms-3 text-muted" style="font-size:.85rem;">{{ cves[0].component_ver or '' }}</span>
+            <span class="ms-auto me-3">
+              {% set max_sev = namespace(val='NONE') %}
+              {% for cv in cves %}
+                {% if cv.severity == 'CRITICAL' %}{% set max_sev.val = 'CRITICAL' %}
+                {% elif cv.severity == 'HIGH' and max_sev.val not in ['CRITICAL'] %}{% set max_sev.val = 'HIGH' %}
+                {% elif cv.severity == 'MEDIUM' and max_sev.val not in ['CRITICAL','HIGH'] %}{% set max_sev.val = 'MEDIUM' %}
+                {% elif cv.severity == 'LOW' and max_sev.val == 'NONE' %}{% set max_sev.val = 'LOW' %}
+                {% endif %}
+              {% endfor %}
+              <span class="badge badge-{{ max_sev.val }}">{{ max_sev.val }}</span>
+              <span class="badge bg-secondary ms-1">{{ cves|length }} CVE</span>
+            </span>
+          </button>
+        </h2>
+        <div id="comp-{{ loop.index }}" class="accordion-collapse collapse">
+          <div class="accordion-body p-0">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>CVE ID</th><th>CVSS</th><th>嚴重性</th><th>描述</th><th>修補建議</th><th>NVD 連結</th></tr>
+              </thead>
+              <tbody>
+                {% for cv in cves %}
+                <tr>
+                  <td><span class="fw-semibold">{{ cv.cve_id }}</span></td>
+                  <td><span class="fw-bold {% if cv.cvss_score >= 9 %}text-danger{% elif cv.cvss_score >= 7 %}text-warning{% else %}text-success{% endif %}">{{ cv.cvss_score }}</span></td>
+                  <td><span class="badge badge-{{ cv.severity or 'NONE' }}">{{ cv.severity or 'N/A' }}</span></td>
+                  <td style="font-size:.82rem;max-width:250px;">
+                    <div class="text-truncate" title="{{ cv.description }}">{{ (cv.description or '–')[:100] }}</div>
+                  </td>
+                  <td style="font-size:.78rem;max-width:200px;">
+                    <div class="text-truncate" title="{{ cv.remediation }}">{{ (cv.remediation or '–')[:100] }}</div>
+                  </td>
+                  <td>
+                    <a href="{{ cv.nvd_url }}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2">
+                      <i class="bi bi-link-45deg"></i> NVD
+                    </a>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Tab C: Remediation -->
+  <div class="tab-pane fade" id="tabRemediation">
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <div class="card border-danger h-100">
+          <div class="card-header bg-danger text-white fw-semibold">
+            <i class="bi bi-arrow-up-circle me-1"></i>立即升版（CRITICAL / HIGH）
+          </div>
+          <div class="card-body p-0">
+            <ul class="list-group list-group-flush">
+              {% set shown = namespace(n=0) %}
+              {% for cv in all_cves if cv.severity in ['CRITICAL','HIGH'] and shown.n < 10 %}
+              {% set shown.n = shown.n + 1 %}
+              <li class="list-group-item py-2 px-3" style="font-size:.85rem;">
+                <div class="d-flex justify-content-between">
+                  <span class="fw-semibold">{{ cv.component }}</span>
+                  <span class="badge badge-{{ cv.severity }}">{{ cv.severity }}</span>
+                </div>
+                <div class="text-muted">
+                  <a href="{{ cv.nvd_url }}" target="_blank" class="cve-link">{{ cv.cve_id }}</a>
+                  {% if cv.fix_version %}→ 升至 <code class="text-success">{{ cv.fix_version }}</code>{% endif %}
+                </div>
+              </li>
+              {% else %}
+              <li class="list-group-item text-muted">無 CRITICAL/HIGH CVE</li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card border-warning h-100">
+          <div class="card-header bg-warning fw-semibold">
+            <i class="bi bi-bandaid me-1"></i>排程修補（MEDIUM）
+          </div>
+          <div class="card-body p-0">
+            <ul class="list-group list-group-flush">
+              {% set shown2 = namespace(n=0) %}
+              {% for cv in all_cves if cv.severity == 'MEDIUM' and shown2.n < 10 %}
+              {% set shown2.n = shown2.n + 1 %}
+              <li class="list-group-item py-2 px-3" style="font-size:.85rem;">
+                <div class="d-flex justify-content-between">
+                  <span class="fw-semibold">{{ cv.component }}</span>
+                  <span class="badge badge-MEDIUM">MEDIUM</span>
+                </div>
+                <div class="text-muted">
+                  <a href="{{ cv.nvd_url }}" target="_blank" class="cve-link">{{ cv.cve_id }}</a>
+                  {% if cv.fix_version %}→ <code class="text-success">{{ cv.fix_version }}</code>{% endif %}
+                </div>
+              </li>
+              {% else %}
+              <li class="list-group-item text-muted">無 MEDIUM CVE</li>
+              {% endfor %}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card border-info h-100">
+          <div class="card-header bg-info text-white fw-semibold">
+            <i class="bi bi-shield-check me-1"></i>緩解策略（無法立即升版）
+          </div>
+          <div class="card-body" style="font-size:.88rem;">
+            <ul class="list-unstyled">
+              <li class="mb-2"><i class="bi bi-fire text-danger me-2"></i><strong>防火牆規則隔離</strong>：限制受影響服務的網路存取</li>
+              <li class="mb-2"><i class="bi bi-toggle-off me-2 text-warning"></i><strong>停用受影響功能</strong>：若非必要，暫時停用漏洞元件</li>
+              <li class="mb-2"><i class="bi bi-patch-check me-2 text-success"></i><strong>Backport Patch</strong>：套用 OS 發行版安全修補包</li>
+              <li class="mb-2"><i class="bi bi-eye me-2 text-info"></i><strong>入侵偵測（IDS/WAF）</strong>：監控異常存取行為</li>
+              <li class="mb-2"><i class="bi bi-arrow-repeat me-2"></i><strong>定期重新掃描</strong>：追蹤 NVD 更新，及時套用新修補</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full remediation table -->
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-table me-2"></i>完整修補策略清單
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+              <tr><th>元件</th><th>CVE ID</th><th>CVSS</th><th>嚴重性</th><th>修補建議</th></tr>
+            </thead>
+            <tbody>
+              {% for cv in all_cves %}
+              <tr>
+                <td class="fw-semibold">{{ cv.component }}</td>
+                <td><a href="{{ cv.nvd_url }}" target="_blank" class="cve-link">{{ cv.cve_id }}</a></td>
+                <td><span class="fw-bold {% if cv.cvss_score >= 9 %}text-danger{% elif cv.cvss_score >= 7 %}text-warning{% endif %}">{{ cv.cvss_score }}</span></td>
+                <td><span class="badge badge-{{ cv.severity or 'NONE' }}">{{ cv.severity or 'N/A' }}</span></td>
+                <td style="font-size:.80rem;white-space:pre-wrap;max-width:350px;">{{ cv.remediation or '–' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab D: Full list -->
+  <div class="tab-pane fade" id="tabAll">
+    <div class="mb-2">
+      <input type="text" id="cveSearch" class="form-control" placeholder="🔍 搜尋 CVE ID / 元件名稱…" style="max-width:320px;">
+    </div>
+    <div class="card shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover table-sm align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>CVE ID</th><th>元件</th><th>版本</th>
+                <th>CVSS</th><th>嚴重性</th><th>發布日期</th>
+                <th>描述</th><th>修補版本</th><th>NVD</th>
+              </tr>
+            </thead>
+            <tbody id="cveTableBody">
+              {% for cv in all_cves %}
+              <tr class="cve-row">
+                <td class="fw-semibold cve-id">{{ cv.cve_id }}</td>
+                <td class="cve-comp fw-semibold">{{ cv.component }}</td>
+                <td><code>{{ cv.component_ver or '–' }}</code></td>
+                <td><span class="fw-bold {% if cv.cvss_score >= 9 %}text-danger{% elif cv.cvss_score >= 7 %}text-warning{% else %}text-success{% endif %}">{{ cv.cvss_score }}</span></td>
+                <td><span class="badge badge-{{ cv.severity or 'NONE' }}">{{ cv.severity or 'N/A' }}</span></td>
+                <td class="text-muted" style="font-size:.82rem;">{{ cv.published_date or '–' }}</td>
+                <td style="max-width:220px;font-size:.82rem;">
+                  <div class="text-truncate" title="{{ cv.description }}">{{ (cv.description or '–')[:80] }}</div>
+                </td>
+                <td><code class="text-success">{{ cv.fix_version or '–' }}</code></td>
+                <td>
+                  <a href="{{ cv.nvd_url }}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2">
+                    <i class="bi bi-link-45deg"></i>
+                  </a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- end tab-content -->
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const taskId  = {{ task.id }};
+const taskStatus = "{{ task.status }}";
+
+// Auto-poll if running
+let pollTimer;
+function pollStatus(){
+  fetch(`/tasks/${taskId}/status`)
+    .then(r=>r.json())
+    .then(d=>{
+      if(d.status !== 'running'){
+        clearInterval(pollTimer);
+        location.reload();
+      } else {
+        document.getElementById('scanProgressText').textContent =
+          `已找到 ${d.cve_count} 個 CVE`;
+      }
+    });
+}
+if(taskStatus === 'running'){
+  document.getElementById('scanProgress').classList.remove('d-none');
+  pollTimer = setInterval(pollStatus, 4000);
+}
+
+// Scan button
+document.getElementById('btnScan').addEventListener('click', async function(){
+  this.disabled = true;
+  document.getElementById('scanLabel').textContent = '掃描中…';
+  document.getElementById('scanProgress').classList.remove('d-none');
+  await fetch(`/tasks/${taskId}/scan`, {method:'POST'});
+  pollTimer = setInterval(pollStatus, 4000);
+});
+
+// CVE search filter
+const cveSearch = document.getElementById('cveSearch');
+if(cveSearch){
+  cveSearch.addEventListener('input', function(){
+    const q = this.value.toLowerCase();
+    document.querySelectorAll('.cve-row').forEach(row => {
+      const id   = row.querySelector('.cve-id')?.textContent.toLowerCase() || '';
+      const comp = row.querySelector('.cve-comp')?.textContent.toLowerCase() || '';
+      row.style.display = (id.includes(q) || comp.includes(q)) ? '' : 'none';
+    });
+  });
+}
+</script>
+{% endblock %}
